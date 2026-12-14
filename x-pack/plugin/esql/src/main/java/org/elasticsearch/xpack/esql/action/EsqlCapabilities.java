@@ -5451,6 +5451,12 @@ public class EsqlCapabilities {
          */
         FIX_SCORE_AND_OR_NULL_SIDE,
 
+        /**
+         * A scored {@code AND} adds the score of its searches only for the rows where it is true, and a scored {@code OR}
+         * adds the score of a side only for the rows where that side is true.
+         */
+        FIX_SCORE_AND_OR_FALSE_SIDE,
+
         // Last capability should still have a comma for fewer merge conflicts when adding new ones :)
         // This comment prevents the semicolon from being on the previous capability when Spotless formats the file.
         ;
