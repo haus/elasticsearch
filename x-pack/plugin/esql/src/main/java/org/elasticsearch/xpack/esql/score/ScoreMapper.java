@@ -26,11 +26,31 @@ public class ScoreMapper {
         IndexedByShardId<? extends ShardContext> shardContexts,
         EvaluatorMapper.ToEvaluator toEvaluator
     ) {
+        return toScorer(expression, shardContexts, toEvaluator, false);
+    }
+
+    /**
+     * @param trueForEveryRow whether the expression is already known to be true for every row it scores, as for the condition
+     *                        of a filter that ran before the scorer. It holds for the children of an expression only when
+     *                        the expression implies that its children are true, as a conjunction does.
+     */
+    public static ExpressionEvaluator.Factory toScorer(
+        Expression expression,
+        IndexedByShardId<? extends ShardContext> shardContexts,
+        EvaluatorMapper.ToEvaluator toEvaluator,
+        boolean trueForEveryRow
+    ) {
         if (expression instanceof ExpressionScoreMapper mapper && mapper.contributesToScore()) {
+            boolean childrenTrueForEveryRow = trueForEveryRow && mapper.impliesChildrenTrue();
             return mapper.toScorer(new ExpressionScoreMapper.ToScorer() {
                 @Override
                 public ExpressionEvaluator.Factory toScorer(Expression expression) {
-                    return ScoreMapper.toScorer(expression, shardContexts, toEvaluator);
+                    return ScoreMapper.toScorer(expression, shardContexts, toEvaluator, childrenTrueForEveryRow);
+                }
+
+                @Override
+                public boolean trueForEveryRow() {
+                    return trueForEveryRow;
                 }
 
                 @Override

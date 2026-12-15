@@ -31,11 +31,26 @@ public interface ExpressionScoreMapper {
         default IndexedByShardId<? extends EsPhysicalOperationProviders.ShardContext> shardContexts() {
             throw new UnsupportedOperationException("Shard contexts should only be needed for scoring operations");
         }
+
+        /**
+         * Whether the expression is already known to be true for every row it scores, as for the condition of a filter that
+         * ran before the scorer.
+         */
+        default boolean trueForEveryRow() {
+            return false;
+        }
     }
 
     ExpressionEvaluator.Factory toScorer(ToScorer toScorer);
 
     default boolean contributesToScore() {
         return true;
+    }
+
+    /**
+     * Whether the children of the expression are true for every row where the expression is true, as for a conjunction.
+     */
+    default boolean impliesChildrenTrue() {
+        return false;
     }
 }

@@ -84,6 +84,28 @@ public class AndScorerTests extends AbstractRuntimeSearchEvaluatorTests {
         }
     }
 
+    /** A filter keeps only the rows where its condition is true, so a conjunction that it ran before has nothing to gate. */
+    public void testConjunctionKnownToBeTrueIsNotGated() {
+        And and = and(runtimeMatch("quick"), runtimeMatch("fox"));
+        Double[] scores = scoreRows(and, true, noTruthValueAsked(), 2, null);
+        assertThat(scores, equalTo(new Double[] { 2.0, 2.0 }));
+    }
+
+    /** The conjunctions of a chain of them are all true when the chain is. */
+    public void testChainOfConjunctionsKnownToBeTrueIsNotGated() {
+        And chain = new And(Source.EMPTY, and(runtimeMatch("quick"), runtimeMatch("fox")), runtimeMatch("quick"));
+        Double[] scores = scoreRows(chain, true, noTruthValueAsked(), 2, null);
+        assertThat(scores, equalTo(new Double[] { 3.0, 3.0 }));
+    }
+
+    /** A disjunction that is true does not say that the conjunction below it is, so that one still gates. */
+    public void testConjunctionUnderDisjunctionKnownToBeTrueIsStillGated() {
+        And and = and(runtimeMatch("quick"), runtimeMatch("fox"));
+        Or or = new Or(Source.EMPTY, and, runtimeMatch("dog"));
+        Double[] scores = scoreRows(or, true, truthAtChannel1Of(and), 2, new Boolean[] { true, false });
+        assertThat(scores, equalTo(new Double[] { 2.0, 0.0 }));
+    }
+
     /**
      * When the evaluation of the truth value of the conjunction fails on a page, such as on a circuit breaker trip, after
      * both sides have scored it, the scorer releases what it reserved. The end of each test checks that the breaker is
@@ -147,6 +169,61 @@ public class AndScorerTests extends AbstractRuntimeSearchEvaluatorTests {
                 page.releaseBlocks();
             }
         }
+    }
+
+    /**
+     * Scores {@code logic} over {@code rows} rows that all hold {@link #TEXT}, with the truth value of the conjunction per row
+     * at channel 1 when {@code truth} is not null.
+     */
+    private Double[] scoreRows(
+        Expression logic,
+        boolean trueForEveryRow,
+        EvaluatorMapper.ToEvaluator toEvaluator,
+        int rows,
+        Boolean[] truth
+    ) {
+        ExpressionEvaluator.Factory factory = ScoreMapper.toScorer(logic, EmptyIndexedByShardId.instance(), toEvaluator, trueForEveryRow);
+        DriverContext context = driverContext();
+        Block field = bytesRefBlock(context.blockFactory(), builder -> {
+            for (int i = 0; i < rows; i++) {
+                builder.appendBytesRef(new BytesRef(TEXT));
+            }
+        });
+        try (ExpressionEvaluator scorer = factory.get(context)) {
+            Page page = truth == null ? new Page(field) : new Page(field, truth(context.blockFactory(), truth));
+            try (DoubleBlock result = (DoubleBlock) scorer.eval(page)) {
+                Double[] scores = new Double[result.getPositionCount()];
+                for (int p = 0; p < scores.length; p++) {
+                    scores[p] = result.getDouble(result.getFirstValueIndex(p));
+                }
+                return scores;
+            } finally {
+                page.releaseBlocks();
+            }
+        }
+    }
+
+    /** Fails when asked for the truth value of a conjunction or disjunction. Everything else is the field. */
+    private static EvaluatorMapper.ToEvaluator noTruthValueAsked() {
+        return new FixedToEvaluator() {
+            @Override
+            public ExpressionEvaluator.Factory apply(Expression expression) {
+                if (expression instanceof BinaryLogic) {
+                    throw new AssertionError("a conjunction known to be true does not need an evaluator for its truth value");
+                }
+                return FIELD_AT_0;
+            }
+        };
+    }
+
+    /** The truth value of {@code conjunction} comes from channel 1 of the page. Everything else is the field. */
+    private static EvaluatorMapper.ToEvaluator truthAtChannel1Of(Expression conjunction) {
+        return new FixedToEvaluator() {
+            @Override
+            public ExpressionEvaluator.Factory apply(Expression expression) {
+                return expression == conjunction ? TRUTH_AT_1 : FIELD_AT_0;
+            }
+        };
     }
 
     private static Block truth(BlockFactory factory, Boolean... truth) {

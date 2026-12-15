@@ -3030,7 +3030,9 @@ public class LocalExecutionPlanner {
                         filterOperation.layout,
                         context.shardContexts,
                         context.analysisRegistry()
-                    )
+                    ),
+                    // the filter above kept only the rows where the condition is true
+                    true
                 ),
                 scoreBlock
             ),

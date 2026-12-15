@@ -76,7 +76,8 @@ public class And extends BinaryLogic implements Negatable<BinaryLogic>, Reproduc
      * Like the {@code must} clauses of a Lucene {@code bool} query, a row is only in the conjunction when both sides match,
      * so for a row that is false or null the searches below it do not add to its score. Whether the conjunction is true comes
      * from the evaluator of the conjunction itself, and the sides are summed by {@link BinaryLogic#toScorer}. A conjunction
-     * with no search below it has no score to add, so it is not evaluated.
+     * with no search below it has no score to add, and one that is known to be true for every row it scores, such as the
+     * condition of a filter that ran before the scorer, has nothing to gate, so neither is evaluated.
      * <p>
      * A disjunction needs no equivalent: a side that does not match already adds zero, because a search that does not
      * match and a plain condition both score zero, and a side that is a conjunction is gated by this method.
@@ -88,8 +89,17 @@ public class And extends BinaryLogic implements Negatable<BinaryLogic>, Reproduc
             return new ScoreMapper.DefaultScoreMapper();
         }
         ExpressionEvaluator.Factory scores = super.toScorer(toScorer);
+        if (toScorer.trueForEveryRow()) {
+            // Only rows where the conjunction is true reach the scorer, so there is nothing to gate
+            return scores;
+        }
         ExpressionEvaluator.Factory matches = toScorer.toEvaluator().apply(this);
         return context -> new AndScorer(context, scores.get(context), matches.get(context));
+    }
+
+    @Override
+    public boolean impliesChildrenTrue() {
+        return true;
     }
 
     private record AndScorer(DriverContext driverContext, ExpressionEvaluator scores, ExpressionEvaluator matches)
